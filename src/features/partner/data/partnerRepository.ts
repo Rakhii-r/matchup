@@ -7,6 +7,11 @@ import type {
   PartnerVenueStatus,
   VenueForm,
 } from '@features/partner/domain/partnerSchema';
+import type {
+  CourtDashboard,
+  SettlementLine,
+  VenueSettlement,
+} from '@features/partner/domain/ownerDashboard';
 
 /**
  * Venue Partner (owners). Every rule lives in the RPCs of
@@ -32,7 +37,19 @@ const PARTNER_ERRORS: [token: string, code: AppErrorCode, message: string][] = [
   ['BAD_SLOT', 'validation', 'Slots are 1 hour.'],
   ['TOO_MANY_FACILITIES', 'validation', 'Up to 20 facilities.'],
   ['BAD_IMAGE', 'validation', 'That photo could not be used. Upload it again.'],
-  ['PLAYER_NOT_FOUND', 'not_found', 'No player has signed up with that number.'],
+  ['INVALID_EMAIL', 'validation', 'Enter a valid email.'],
+  ['WEAK_PASSWORD', 'validation', 'Password must be at least 8 characters.'],
+  ['BAD_OWNER_NAME', 'validation', "Enter the owner's name."],
+  ['Owner required', 'forbidden', 'Only the venue owner can do this.'],
+  ['Superadmin required', 'forbidden', 'Only an admin can do this.'],
+  ['SLOT_ALREADY_TAKEN', 'conflict', 'That slot is already booked.'],
+  ['Slot already finished', 'validation', 'That slot has already finished.'],
+  ['This paid slot has finished', 'validation', 'That slot has already finished.'],
+  ['Nothing to settle', 'validation', 'Nothing is owed to this venue for those dates.'],
+  ['Enter the UPI or bank reference', 'validation', 'Enter the UPI or bank reference (3–80 characters).'],
+  ['Commission must be', 'validation', 'Commission must be between 0 and 50%.'],
+  ['Controller offline', 'conflict', 'The court controller is offline.'],
+  ['EMAIL_IN_USE', 'conflict', 'That email belongs to a player account. Use a different email for the owner.'],
 ];
 
 function partnerError(error: unknown): AppError {
@@ -84,13 +101,6 @@ export const partnerRepository = {
     }));
   },
 
-  /** Creates the venue as pending and makes the caller its owner. */
-  async registerVenue(form: VenueForm): Promise<string> {
-    const { data, error } = await supabase.rpc('register_venue', formArgs(form));
-    if (error) throw partnerError(error);
-    return data;
-  },
-
   async updateVenue(venueId: string, form: VenueForm, imageUrl: string | null): Promise<void> {
     const { error } = await supabase.rpc('update_venue_details', {
       in_venue_id: venueId,
@@ -120,12 +130,153 @@ export const partnerRepository = {
     return `${data.publicUrl}?v=${Date.now()}`;
   },
 
-  async assignOwner(venueId: string, phone: string): Promise<void> {
-    const { error } = await supabase.rpc('admin_assign_venue_owner', {
-      in_venue_id: venueId,
-      in_phone: phone,
+  /**
+   * Superadmin: creates (or reuses) the owner's email + password login and makes
+   * it the venue's owner. Runs in supabase/functions/admin-create-owner because
+   * creating an auth user needs the service role.
+   */
+  async createOwner(input: {
+    venueId: string;
+    name: string;
+    email: string;
+    password: string;
+  }): Promise<void> {
+    const { error } = await supabase.functions.invoke('admin-create-owner', {
+      body: { venue_id: input.venueId, name: input.name, email: input.email, password: input.password },
     });
+    if (!error) return;
+    // The function answers { error: TOKEN }; read it out of the HTTP error.
+    const context = (error as { context?: Response }).context;
+    const token = context
+      ? await context
+          .json()
+          .then((b: { error?: unknown }) => (typeof b.error === 'string' ? b.error : ''))
+          .catch(() => '')
+      : '';
+    throw partnerError({ message: token || error.message });
+  },
+
+  /** Owner home: bookings, money and court devices for an IST date range. */
+  async ownerDashboard(venueId: string, firstDay: string, lastDay: string): Promise<CourtDashboard> {
+    const { data, error } = await supabase.rpc('owner_dashboard' as never, {
+      v: venueId,
+      first_day: firstDay,
+      last_day: lastDay,
+    } as never);
     if (error) throw partnerError(error);
+    return data as unknown as CourtDashboard;
+  },
+
+  /** Owner taps a free hour on the slot grid: a paid-at-venue walk-in. */
+  async recordWalkIn(input: {
+    venueId: string;
+    court: number;
+    startIso: string;
+    endIso: string;
+    customer: string;
+    amountPaise: number;
+    method: 'Cash' | 'UPI' | 'Card' | 'Other';
+  }): Promise<void> {
+    const { error } = await supabase.rpc('reserve_court_sale' as never, {
+      v: input.venueId,
+      c: input.court,
+      s: input.startIso,
+      e: input.endIso,
+      guest: input.customer,
+      offline_amount: input.amountPaise,
+      paid_via: input.method,
+    } as never);
+    if (error) throw partnerError(error);
+  },
+
+  /** Owner cancels a booking; a paid app booking is refunded in full. */
+  async cancelSlot(bookingId: string): Promise<void> {
+    const { error } = await supabase.rpc('owner_cancel_slot' as never, { booking_id: bookingId } as never);
+    if (error) throw partnerError(error);
+  },
+
+  async courtCommand(venueId: string, court: number, operation: 'unlock' | 'on' | 'off', minutes: number): Promise<void> {
+    const { error } = await supabase.rpc('owner_court_command' as never, {
+      v: venueId,
+      c: court,
+      operation,
+      minutes,
+    } as never);
+    if (error) throw partnerError(error);
+  },
+
+  /** Courts of this venue whose ThingsBoard box controller has a door. */
+  async doorCourts(venueId: string): Promise<number[]> {
+    const { data, error } = await supabase.rpc('owner_door_courts' as never, { v: venueId } as never);
+    if (error) throw partnerError(error);
+    return (data ?? []) as unknown as number[];
+  },
+
+  /** Owner: open/lock the door or switch the lights, live on the box (court-door). */
+  async doorCommand(
+    venueId: string,
+    court: number,
+    action: 'open' | 'lock' | 'lights_on' | 'lights_off',
+  ): Promise<void> {
+    const { error } = await supabase.functions.invoke('court-door', {
+      body: { venue_id: venueId, court, action },
+    });
+    if (!error) return;
+    const context = (error as { context?: Response }).context;
+    const message = context
+      ? await context
+          .json()
+          .then((b: { error?: unknown }) => (typeof b.error === 'string' ? b.error : ''))
+          .catch(() => '')
+      : '';
+    throw new AppError('conflict', message || 'Could not reach the box. Try again.', error);
+  },
+
+  /** Superadmin: hourly price (₹) and commission (basis points, 0–5000). */
+  async configureCheckout(venueId: string, hourly: number, bps: number): Promise<void> {
+    const { error } = await supabase.rpc('configure_venue_checkout' as never, {
+      v: venueId,
+      hourly,
+      bps,
+    } as never);
+    if (error) throw partnerError(error);
+  },
+
+  /** Superadmin: issues a keypad controller credential. Shown once. */
+  async provisionController(venueId: string, court: number): Promise<string> {
+    const { data, error } = await supabase.rpc('provision_court_controller' as never, {
+      v: venueId,
+      c: court,
+    } as never);
+    if (error) throw partnerError(error);
+    return data as unknown as string;
+  },
+
+  /** Superadmin: what each venue is owed for slots played up to uptoDay (IST). */
+  async listSettlements(uptoDay: string): Promise<VenueSettlement[]> {
+    const { data, error } = await supabase.rpc('admin_settlements' as never, { upto_day: uptoDay } as never);
+    if (error) throw partnerError(error);
+    return (data ?? []) as unknown as VenueSettlement[];
+  },
+
+  async listSettlementLines(venueId: string, uptoDay: string): Promise<SettlementLine[]> {
+    const { data, error } = await supabase.rpc('admin_settlement_lines' as never, {
+      v: venueId,
+      upto_day: uptoDay,
+    } as never);
+    if (error) throw partnerError(error);
+    return (data ?? []) as unknown as SettlementLine[];
+  },
+
+  /** Superadmin: records that the team paid the venue (does not move money). */
+  async recordPayout(venueId: string, uptoDay: string, reference: string): Promise<{ amount: number; bookings: number }> {
+    const { data, error } = await supabase.rpc('admin_record_payout' as never, {
+      v: venueId,
+      upto_day: uptoDay,
+      payment_reference: reference,
+    } as never);
+    if (error) throw partnerError(error);
+    return data as unknown as { amount: number; bookings: number };
   },
 
   /** venue id → owner names, for the admin venue list. */

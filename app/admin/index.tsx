@@ -159,6 +159,18 @@ export default function AdminHubScreen(): React.ReactNode {
         />
 
         <AdminHubCard
+          title="Venue Settlements"
+          subtitle="What each box is owed from online bookings; record weekly payouts"
+          countLabel="Weekly"
+          badgeColor="#F59E0B"
+          IconComponent={IconPin}
+          iconBg="#F59E0B15"
+          onPress={() => router.push('/admin/settlements' as never)}
+          styles={styles}
+          colors={colors}
+        />
+
+        <AdminHubCard
           title="Sports Configuration"
           subtitle="Enable or disable supported sports and adjust display names"
           countLabel={sports.isLoading ? '...' : `${activeSportsCount} active`}

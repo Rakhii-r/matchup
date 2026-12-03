@@ -7,6 +7,21 @@ begin;
 
 set local client_min_messages to notice;
 
+-- Exercise the production hold/capture boundary using a locally simulated provider receipt.
+create function pg_temp.paid_slot(in_venue_id uuid,in_court_number integer,in_start_time timestamptz,
+ in_end_time timestamptz,in_match_id uuid default null,in_notes text default null)
+returns public.venue_bookings language plpgsql as $$
+declare amount integer:=50000*extract(epoch from in_end_time-in_start_time)/3600;
+ sale uuid; provider_order text; booked uuid; row_booking public.venue_bookings%rowtype;
+begin
+ sale:=(public.reserve_court_sale(in_venue_id,in_court_number,in_start_time,in_end_time,in_match_id,in_notes,
+   expected_amount=>amount)->>'id')::uuid;
+ provider_order:=public.bind_court_order(sale,'order_'||sale);
+ booked:=public.capture_court_payment(provider_order,'pay_'||sale,amount,0,now());
+ select * into strict row_booking from public.venue_bookings where id=booked;
+ return row_booking;
+end $$;
+
 -- Test fixtures
 create temporary table t_m1_venue_test_ids (label text primary key, id uuid not null);
 
@@ -48,6 +63,8 @@ begin
     'Central Arena Pune', 'Shivajinagar, Pune', 18.5314, 73.8446, array['box_cricket', 'football'], 'approved',
     '06:00:00', '23:00:00', 60, 2
   ) returning id into v_venue_id;
+  update public.venues set price_per_hour=500 where id=v_venue_id;
+  insert into venue_ops.terms values(v_venue_id,0);
   insert into t_m1_venue_test_ids values ('venue', v_venue_id);
 
   -- 2. Create Test Users
@@ -73,7 +90,7 @@ begin
   -- Simulate auth as user 1
   perform set_config('request.jwt.claim.sub', v_user1_id::text, true);
 
-  v_booking1 := public.book_venue_slot(
+  v_booking1 := pg_temp.paid_slot(
     in_venue_id     := v_venue_id,
     in_court_number := 1,
     in_start_time   := v_start_time,
@@ -91,7 +108,7 @@ begin
   perform set_config('request.jwt.claim.sub', v_user2_id::text, true);
 
   begin
-    v_booking2 := public.book_venue_slot(
+    v_booking2 := pg_temp.paid_slot(
       in_venue_id     := v_venue_id,
       in_court_number := 1,
       in_start_time   := v_start_time,
@@ -106,7 +123,7 @@ begin
   end;
 
   -- TEST 3: Multi-Court Independence: User 2 books Court 2 for the SAME time window (10:00-11:00)
-  v_booking2 := public.book_venue_slot(
+  v_booking2 := pg_temp.paid_slot(
     in_venue_id     := v_venue_id,
     in_court_number := 2,
     in_start_time   := v_start_time,
@@ -118,7 +135,7 @@ begin
   raise notice 'Test 3 Passed: Multi-court concurrent bookings succeed independently.';
 
   -- TEST 4: Adjacent Slot Allowed: User 2 books Court 1 for 11:00-12:00 (back-to-back half-open range)
-  v_booking3 := public.book_venue_slot(
+  v_booking3 := pg_temp.paid_slot(
     in_venue_id     := v_venue_id,
     in_court_number := 1,
     in_start_time   := v_end_time,
@@ -152,7 +169,7 @@ begin
   -- TEST 7: Instant Slot Re-booking after cancellation: User 2 can now book Court 1 for 10:00-11:00
   perform set_config('request.jwt.claim.sub', v_user2_id::text, true);
 
-  v_booking4 := public.book_venue_slot(
+  v_booking4 := pg_temp.paid_slot(
     in_venue_id     := v_venue_id,
     in_court_number := 1,
     in_start_time   := v_start_time,
@@ -164,15 +181,16 @@ begin
   -- TEST 8: Match Linking & Unlinking
   -- Create an open match owned by User 1
   insert into public.matches (
-    sport, creator_id, match_type, status, scheduled_at, duration_minutes
+    sport, creator_id, match_type, status, scheduled_at, total_slots, lat, lng, share_code, match_name
   ) values (
-    'box_cricket', v_user1_id, 'casual_match', 'open', v_start_time + interval '2 days', 60
+    'box_cricket', v_user1_id, 'open', 'open', v_start_time + interval '2 days', 12,
+    18.5314, 73.8446, upper(substr(md5(v_user1_id::text),1,6)), 'Slot test match'
   ) returning id into v_match_id;
 
   perform set_config('request.jwt.claim.sub', v_user1_id::text, true);
 
   -- Book slot linked to the match
-  v_booking1 := public.book_venue_slot(
+  v_booking1 := pg_temp.paid_slot(
     in_venue_id     := v_venue_id,
     in_court_number := 1,
     in_start_time   := v_start_time + interval '2 days',
@@ -182,7 +200,7 @@ begin
 
   select * into v_match_row from public.matches where id = v_match_id;
   assert v_match_row.venue_id = v_venue_id, 'Test 8 Failed: Match venue_id must match venue';
-  assert v_match_row.venue_text like '%(Court 1)', 'Test 8 Failed: Match venue_text must include court';
+  assert v_match_row.venue_text = 'Central Arena Pune', 'Test 8 Failed: Match venue text';
   assert v_match_row.scheduled_at = (v_start_time + interval '2 days'), 'Test 8 Failed: Match scheduled_at must be updated';
   raise notice 'Test 8 Passed: Match atomically linked to venue booking.';
 
@@ -227,7 +245,7 @@ begin
   v_early_start := ((current_date + interval '3 days') + time '05:00:00') at time zone 'Asia/Kolkata';
   v_early_end   := ((current_date + interval '3 days') + time '06:00:00') at time zone 'Asia/Kolkata';
   begin
-    perform public.book_venue_slot(
+    perform pg_temp.paid_slot(
       in_venue_id     := v_venue_id,
       in_court_number := 1,
       in_start_time   := v_early_start,
@@ -245,7 +263,7 @@ begin
   v_late_start := ((current_date + interval '3 days') + time '23:00:00') at time zone 'Asia/Kolkata';
   v_late_end   := ((current_date + interval '4 days') + time '00:00:00') at time zone 'Asia/Kolkata';
   begin
-    perform public.book_venue_slot(
+    perform pg_temp.paid_slot(
       in_venue_id     := v_venue_id,
       in_court_number := 1,
       in_start_time   := v_late_start,
@@ -265,7 +283,7 @@ begin
   v_unaligned_start := ((current_date + interval '3 days') + time '10:15:00') at time zone 'Asia/Kolkata';
   v_unaligned_end   := ((current_date + interval '3 days') + time '11:15:00') at time zone 'Asia/Kolkata';
   begin
-    perform public.book_venue_slot(
+    perform pg_temp.paid_slot(
       in_venue_id     := v_venue_id,
       in_court_number := 1,
       in_start_time   := v_unaligned_start,
@@ -281,7 +299,7 @@ begin
 
   -- TEST 12: Unapproved Venue Direct Booking Rejection (VENUE_NOT_FOUND, P0002)
   begin
-    perform public.book_venue_slot(
+    perform pg_temp.paid_slot(
       in_venue_id     := v_pending_venue_id,
       in_court_number := 1,
       in_start_time   := ((current_date + interval '3 days') + time '10:00:00') at time zone 'Asia/Kolkata',

@@ -35,6 +35,9 @@ export interface VenueBooking {
 }
 
 export const BookSlotInputSchema = z.object({
+  /** Paise charged online now: the full price, or half of it with payHalf. */
+  expectedAmount: z.number().int().positive(),
+  payHalf: z.boolean().default(false),
   venueId: z.string().uuid('Invalid venue ID'),
   courtNumber: z.number().int().min(1, 'Court number must be at least 1'),
   startTime: z.string().datetime({ offset: true, message: 'Invalid start time' }),

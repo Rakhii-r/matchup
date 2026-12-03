@@ -536,3 +536,18 @@ export const IconCoin = make(({ color, strokeWidth: w }) => (
     <Path d="M6.5 8.5c3.5 1 7.5 1 11 0M5.5 14c4 1.8 9 1.8 13 0" {...s(color, w)} />
   </>
 ));
+
+export const IconEye = make(({ color, strokeWidth: w }) => (
+  <>
+    <Path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" {...s(color, w)} />
+    <Circle cx="12" cy="12" r="3" {...s(color, w)} />
+  </>
+));
+
+export const IconEyeOff = make(({ color, strokeWidth: w }) => (
+  <>
+    <Path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" {...s(color, w)} />
+    <Circle cx="12" cy="12" r="3" {...s(color, w)} />
+    <Line x1="3" y1="3" x2="21" y2="21" {...s(color, w)} />
+  </>
+));

@@ -20,6 +20,8 @@ import {
   formatCourtLabel,
   formatSlotWindowWithDuration,
 } from '@features/venues/domain/slotUtils';
+import { PLAYER_CANCEL_CUTOFF_MS } from '@features/partner/domain/ownerDashboard';
+import { CourtReceipt, UnbookedRefunds, useCourtReceipts } from '@features/venues/presentation/CourtReceipt';
 import { openMapDirections } from '@features/venues/domain/mapDirections';
 import type { VenueBooking } from '@features/venues/domain/venueBookingSchema';
 import { R, S, useMock, type MockPalette } from '@shared/theme/mockTheme';
@@ -37,7 +39,11 @@ export default function MyBookingsScreen(): React.ReactNode {
   const styles = useMemo(() => makeStyles(M), [M]);
   const router = useRouter();
 
-  const { data: bookings, isLoading, isError, refetch, isRefetching } = useMyBookings();
+  const { data: bookings, isLoading, isError, refetch, isRefetching, dataUpdatedAt } = useMyBookings(true);
+  // Render-time clock: the last bookings refresh (every 15 s), so rendering stays pure.
+  const [mountedAt] = useState(() => Date.now());
+  const clock = dataUpdatedAt || mountedAt;
+  const receipts = useCourtReceipts();
   const cancelBooking = useCancelBooking();
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
@@ -48,7 +54,7 @@ export default function MyBookingsScreen(): React.ReactNode {
       new Date(booking.startTime).toLocaleDateString();
     Alert.alert(
       'Cancel Court Booking',
-      `Are you sure you want to cancel your booking for ${courtLabel} on ${dateLabel}? This will immediately free the slot for others.`,
+      `Are you sure you want to cancel your booking for ${courtLabel} on ${dateLabel}? This frees the slot for others. Anything you paid online is refunded.`,
       [
         { text: 'Keep Booking', style: 'cancel' },
         {
@@ -74,7 +80,7 @@ export default function MyBookingsScreen(): React.ReactNode {
 
   const renderBookingItem = ({ item }: { item: VenueBooking }) => {
     const isCancelled = item.status === 'cancelled';
-    const isPast = new Date(item.endTime).getTime() < Date.now();
+    const isPast = new Date(item.endTime).getTime() < clock;
     const isBusy = cancellingId === item.id;
 
     const courtLabel = formatCourtLabel(item.courtNumber, item.sportTypes);
@@ -172,6 +178,7 @@ export default function MyBookingsScreen(): React.ReactNode {
           </AppText>
         ) : null}
 
+        <CourtReceipt receipt={receipts.data?.find(r=>r.booking===item.id)} active={!isCancelled && !isPast}/>
         {/* Actions Row: Get Directions & Cancel */}
         <View style={styles.actionsRow}>
           <Pressable
@@ -187,7 +194,7 @@ export default function MyBookingsScreen(): React.ReactNode {
             </AppText>
           </Pressable>
 
-          {!isCancelled && !isPast ? (
+          {!isCancelled && Date.parse(item.startTime) - clock >= PLAYER_CANCEL_CUTOFF_MS ? (
             <Pressable
               style={styles.cancelBtn}
               disabled={isBusy}
@@ -242,6 +249,7 @@ export default function MyBookingsScreen(): React.ReactNode {
         </View>
       ) : (
         <FlatList
+          ListHeaderComponent={<UnbookedRefunds receipts={receipts.data}/>}
           data={bookings ?? []}
           keyExtractor={(item) => item.id}
           renderItem={renderBookingItem}

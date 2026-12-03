@@ -30,6 +30,7 @@ export default function AdminLayout(): React.ReactNode {
       <Stack.Screen name="users" options={{ title: 'User Directory' }} />
       <Stack.Screen name="venues" options={{ title: 'Venue Management' }} />
       <Stack.Screen name="sports" options={{ title: 'Sports Management' }} />
+      <Stack.Screen name="settlements" options={{ title: 'Venue Settlements' }} />
     </Stack>
   );
 }

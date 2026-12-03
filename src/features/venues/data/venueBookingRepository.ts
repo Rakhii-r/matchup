@@ -11,7 +11,27 @@ import type {
   VenueSlot,
 } from '@features/venues/domain/venueBookingSchema';
 
+import type { CourtReceipt } from '@features/partner/domain/ownerDashboard';
+
+import { openCheckout, type CheckoutOrder } from './checkout';
+
+async function paymentRequest<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke<T>('court-payments', { body });
+  if (error) {
+    const payload = await error.context?.json?.().catch(() => null);
+    throw bookingErrorToAppError(new Error(payload?.error ?? error.message));
+  }
+  if (!data) throw new Error('Payment status unavailable. Check My Bookings.');
+  return data;
+}
+
 const BOOKING_ERRORS: [string, AppErrorCode, string][] = [
+  ['Player cancellation closes','validation','Cancellation closes 2 hours before play.'],
+  ['Online booking is not enabled','validation','Online payments are not enabled at this venue yet.'],
+  ['Finish an existing checkout','rate_limited','Finish an existing checkout or wait five minutes for it to expire.'],
+  ['Price changed','validation','The price changed. Reopen the booking screen.'],
+  ['full refund has been queued','conflict','This slot expired. Your full refund is pending.'],
+  ['Payment capture is pending','validation','Payment confirmation is pending. Check My Bookings shortly.'],
   ['SLOT_ALREADY_TAKEN', 'conflict', 'Slot already taken'],
   ['23P01', 'conflict', 'Slot already taken'],
   ['venue_bookings_no_double_booking', 'conflict', 'Slot already taken'],
@@ -93,14 +113,12 @@ export const venueBookingRepository = {
    */
   async bookSlot(input: BookSlotInput): Promise<VenueBooking> {
     const parsed = BookSlotInputSchema.parse(input);
-    const { data, error } = await supabase.rpc('book_venue_slot', {
-      in_venue_id: parsed.venueId,
-      in_court_number: parsed.courtNumber,
-      in_start_time: parsed.startTime,
-      in_end_time: parsed.endTime,
-      in_match_id: parsed.matchId ?? null,
-      in_notes: parsed.notes ?? null,
-    });
+    const {sale_id, ...order} = await paymentRequest<CheckoutOrder & {sale_id:string}>({ action: 'order', v: parsed.venueId, c: parsed.courtNumber,
+      s: parsed.startTime, e: parsed.endTime, m: parsed.matchId ?? null, n: parsed.notes ?? null,
+      expected_amount: parsed.expectedAmount, half: parsed.payHalf });
+    const proof = await openCheckout(order);
+    const receipt = await paymentRequest<{booking: string}>({action: 'verify', sale_id, ...proof});
+    const {data, error} = await supabase.from('venue_bookings').select('*').eq('id',receipt.booking).single();
 
     if (error) throw bookingErrorToAppError(error);
     if (!data) throw new AppError('unknown', 'Failed to book slot');
@@ -152,6 +170,13 @@ export const venueBookingRepository = {
   /**
    * List confirmed and past bookings for the signed-in user, eager-loading venue details.
    */
+  /** The caller's paid court bookings: what was paid, refunds, keypad code. */
+  async listMyReceipts(): Promise<CourtReceipt[]> {
+    const { data, error } = await supabase.rpc('my_court_receipts' as never);
+    if (error) throw bookingErrorToAppError(error);
+    return (data ?? []) as unknown as CourtReceipt[];
+  },
+
   async listMyBookings(): Promise<VenueBooking[]> {
     const { data: sessionData } = await supabase.auth.getSession();
     const currentUserId = sessionData.session?.user?.id;

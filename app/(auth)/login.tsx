@@ -160,6 +160,15 @@ export default function LoginScreen(): React.ReactNode {
               >
                 You&apos;re one step away from the game
               </AppText>
+              <PressableScale
+                onPress={() => router.push('/(auth)/owner-login' as never)}
+                style={{ marginTop: spacing.lg, padding: spacing.sm }}
+                accessibilityRole="button"
+              >
+                <AppText variant="label" color="rgba(255,255,255,0.75)" center>
+                  Venue owner? Log in with email
+                </AppText>
+              </PressableScale>
             </View>
           </ScrollView>
         </KeyboardAvoidingView>

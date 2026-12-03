@@ -10,7 +10,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: 'SIXFOUR 24',
   slug: 'matchup',
   scheme: 'sixfour24',
-  version: '1.0.0',
+  version: '1.1.0',
   // EAS Update. `eas update:configure` could not write these because this is a
   // dynamic config, so they are set by hand. The url is derived from the EAS
   // project id above and is public. `appVersion` policy means a build only
@@ -26,6 +26,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   assetBundlePatterns: ['**/*'],
   ios: {
     supportsTablet: false,
+    infoPlist: { LSApplicationQueriesSchemes: ['tez', 'phonepe', 'paytmmp'] },
     bundleIdentifier: 'com.asrdigi.matchup',
   },
   android: {

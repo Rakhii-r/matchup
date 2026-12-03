@@ -34,11 +34,6 @@ export function usePartnerActions() {
     void qc.invalidateQueries({ queryKey: ['venue-slots'] });
   };
 
-  const register = useMutation({
-    mutationFn: (form: VenueForm) => partnerRepository.registerVenue(form),
-    onSuccess: refresh,
-  });
-
   const update = useMutation({
     mutationFn: async (input: {
       venueId: string;
@@ -53,11 +48,37 @@ export function usePartnerActions() {
     onSuccess: refresh,
   });
 
-  const assignOwner = useMutation({
-    mutationFn: (input: { venueId: string; phone: string }) =>
-      partnerRepository.assignOwner(input.venueId, input.phone),
+  const createOwner = useMutation({
+    mutationFn: (input: { venueId: string; name: string; email: string; password: string }) =>
+      partnerRepository.createOwner(input),
     onSuccess: refresh,
   });
 
-  return { register, update, assignOwner };
+  return { update, createOwner };
+}
+
+/** Owner home data for an IST date range; polls while open so new bookings appear. */
+export function useOwnerDashboard(venueId: string, firstDay: string, lastDay: string, enabled = true) {
+  const userId = useAuthStore((s) => s.session?.user.id);
+  return useQuery({
+    queryKey: ['partner', 'dashboard', userId, venueId, firstDay, lastDay],
+    enabled: enabled && !!userId,
+    refetchInterval: 15000,
+    queryFn: () => partnerRepository.ownerDashboard(venueId, firstDay, lastDay),
+  });
+}
+
+/** Any owner write (walk-in, cancel, court command) refreshes every slot view. */
+export function useOwnerWrite<T>(run: (input: T) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: async () => {
+      await Promise.all(
+        [['partner'], ['venue-slots'], ['my-bookings'], ['court-receipts']].map((queryKey) =>
+          qc.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  });
 }

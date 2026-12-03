@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 
 import { useAuthStore } from '@core/auth/authStore';
 import { AppError } from '@core/errors/AppError';
+import { VenueCheckoutSettings } from '@features/partner/presentation/VenueCheckoutSettings';
 import { usePartnerActions, useVenueOwners } from '@features/partner/presentation/usePartner';
 import { useCreateVenue, useDeleteVenue, useSetVenueStatus, useUpdateVenue, useVenues } from '@features/venues/presentation/useVenues';
 import { VenueSchema } from '@features/venues/domain/venueSchema';
@@ -30,18 +31,35 @@ export default function ManageVenuesScreen(): React.ReactNode {
   const sportLabel = useSportLabel();
   const isSuperadmin = useAuthStore((s) => s.isSuperadmin);
   const owners = useVenueOwners();
-  const { assignOwner } = usePartnerActions();
+  const { createOwner } = usePartnerActions();
   const [assignFor, setAssignFor] = useState<string | null>(null);
-  const [assignPhone, setAssignPhone] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState('');
+  const [ownerPassword, setOwnerPassword] = useState('');
+
+  const openOwnerForm = (venueId: string): void => {
+    setAssignFor(venueId);
+    setOwnerName('');
+    setOwnerEmail('');
+    setOwnerPassword('');
+  };
 
   const submitAssign = (venueId: string): void => {
-    assignOwner.mutate(
-      { venueId, phone: assignPhone },
+    createOwner.mutate(
+      { venueId, name: ownerName, email: ownerEmail, password: ownerPassword },
       {
         onSuccess: () => {
+          const email = ownerEmail.trim().toLowerCase();
           setAssignFor(null);
-          setAssignPhone('');
-          Alert.alert('Owner assigned', 'They will see Venue Partner in Settings.');
+          Alert.alert(
+            'Owner login ready',
+            `Share these with the owner:
+
+Email: ${email}
+Password: the one you set
+
+They tap "Venue owner? Log in with email" on the login screen.`,
+          );
         },
         onError: (e: unknown) =>
           Alert.alert('Could not assign', e instanceof AppError ? e.message : 'Please try again.'),
@@ -232,19 +250,27 @@ export default function ManageVenuesScreen(): React.ReactNode {
             <AppText muted variant="caption">
               Owner: {owners.data?.get(v.id)?.join(', ') ?? 'none'}
             </AppText>
+            {isSuperadmin && <VenueCheckoutSettings venueId={v.id}/>}
             {isSuperadmin && assignFor === v.id ? (
               <View style={{ gap: spacing.xs }}>
+                <TextField label="Owner's name" value={ownerName} onChangeText={setOwnerName} />
                 <TextField
-                  label="Owner's phone (must have signed up)"
-                  value={assignPhone}
-                  onChangeText={setAssignPhone}
-                  keyboardType="phone-pad"
-                  placeholder="10-digit number"
+                  label="Owner's email (their login)"
+                  value={ownerEmail}
+                  onChangeText={setOwnerEmail}
+                  keyboardType="email-address"
+                  placeholder="owner@example.com"
+                />
+                <TextField
+                  label="Password (at least 8 characters)"
+                  value={ownerPassword}
+                  onChangeText={setOwnerPassword}
+                  secureTextEntry
                 />
                 <View style={styles.chipRow}>
                   <Button
-                    label="Assign"
-                    loading={assignOwner.isPending}
+                    label="Create login"
+                    loading={createOwner.isPending}
                     onPress={() => submitAssign(v.id)}
                   />
                   <Button label="Cancel" variant="secondary" onPress={() => setAssignFor(null)} />
@@ -268,12 +294,9 @@ export default function ManageVenuesScreen(): React.ReactNode {
               )}
               {isSuperadmin && assignFor !== v.id ? (
                 <Button
-                  label="Assign owner"
+                  label="Create owner login"
                   variant="secondary"
-                  onPress={() => {
-                    setAssignFor(v.id);
-                    setAssignPhone('');
-                  }}
+                  onPress={() => openOwnerForm(v.id)}
                 />
               ) : null}
             </View>

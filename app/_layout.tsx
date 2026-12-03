@@ -18,6 +18,7 @@ import {
 
 import { bootstrapAuth } from '@core/auth/AuthProvider';
 import { useAuthStore } from '@core/auth/authStore';
+import { isVenueOwnerAccount, OWNER_ROUTES } from '@core/auth/ownerAccount';
 import { initAnalytics } from '@core/observability/analytics';
 import { initSentry, Sentry } from '@core/observability/sentry';
 import { AppProviders } from '@app-providers/AppProviders';
@@ -34,6 +35,7 @@ void initAnalytics();
 
 function RouteGuard(): null {
   const status = useAuthStore((s) => s.status);
+  const isOwner = useAuthStore((s) => isVenueOwnerAccount(s.session));
   const segments = useSegments();
   const router = useRouter();
 
@@ -50,10 +52,13 @@ function RouteGuard(): null {
       router.replace('/(auth)/login');
     } else if (status === 'needs_profile' && !onCreateProfile) {
       router.replace('/(auth)/create-profile');
+    } else if (status === 'signed_in' && isOwner) {
+      // Owner email logins see only the owner screens (Playo-Partner style).
+      if (!OWNER_ROUTES.has(first ?? '')) router.replace('/partner' as never);
     } else if (status === 'signed_in' && (inAuthGroup || atEntry)) {
       router.replace('/(tabs)');
     }
-  }, [status, segments, router]);
+  }, [status, isOwner, segments, router]);
 
   return null;
 }

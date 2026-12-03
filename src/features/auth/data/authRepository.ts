@@ -46,6 +46,23 @@ export const authRepository = {
     }
   },
 
+  /**
+   * Venue owners only: the superadmin creates their email + password login
+   * (supabase/functions/admin-create-owner). Players always use phone OTP.
+   */
+  async signInWithEmail(email: string, password: string): Promise<void> {
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) {
+      logger.warn('signInWithEmail failed', { error: error.message });
+      throw toAppError(error);
+    }
+  },
+
+  async changePassword(password: string): Promise<void> {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw toAppError(error);
+  },
+
   async signOut(): Promise<void> {
     // Drop the push token first: unregister_device is scoped by auth.uid(), so
     // after signOut() there is no way to remove it and the next user of this

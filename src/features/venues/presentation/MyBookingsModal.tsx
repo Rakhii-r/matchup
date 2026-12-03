@@ -19,6 +19,8 @@ import {
   formatSlotWindow,
   formatSlotWindowWithDuration,
 } from '@features/venues/domain/slotUtils';
+import { PLAYER_CANCEL_CUTOFF_MS } from '@features/partner/domain/ownerDashboard';
+import { CourtReceipt, UnbookedRefunds, useCourtReceipts } from './CourtReceipt';
 import { openMapDirections } from '@features/venues/domain/mapDirections';
 import type { VenueBooking } from '@features/venues/domain/venueBookingSchema';
 import {
@@ -81,7 +83,8 @@ export function MyBookingsModal({
   const sportLabel = useSportLabel();
 
   const [activeTab, setActiveTab] = useState<TabKey>('upcoming');
-  const { data: bookings, isLoading, isError, refetch } = useMyBookings();
+  const { data: bookings, isLoading, isError, refetch } = useMyBookings(visible);
+  const receipts = useCourtReceipts(visible);
   const cancelBooking = useCancelBooking();
 
   const nowMs = Date.now();
@@ -210,6 +213,7 @@ export function MyBookingsModal({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
+            <UnbookedRefunds receipts={receipts.data}/>
             {isLoading ? (
               <View style={styles.centerBox}>
                 <ActivityIndicator color={M.green} />
@@ -391,6 +395,7 @@ export function MyBookingsModal({
                       </Pressable>
                     ) : null}
 
+                    <CourtReceipt receipt={receipts.data?.find(r=>r.booking===booking.id)} active={isConfirmed && !isPast}/>
                     {/* Actions: Directions & Cancel if upcoming and confirmed */}
                     <View style={styles.cardActionsRow}>
                       <Pressable
@@ -418,7 +423,7 @@ export function MyBookingsModal({
                         </AppText>
                       </Pressable>
 
-                      {isConfirmed && !isPast && (
+                      {isConfirmed && Date.parse(booking.startTime) - nowMs >= PLAYER_CANCEL_CUTOFF_MS && (
                         <View style={styles.cardActions}>
                           <Button
                             label="Cancel Booking"

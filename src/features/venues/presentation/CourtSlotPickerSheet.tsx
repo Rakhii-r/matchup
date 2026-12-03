@@ -442,7 +442,7 @@ export function CourtSlotPickerSheet({
                   <Button
                     label={
                       rangeCalc?.isValid
-                        ? `Book Slot · ${totalPrice ? `₹${totalPrice}` : 'Pay at venue'}`
+                        ? `Book Slot · ${totalPrice ? `₹${totalPrice}` : 'Online price unavailable'}`
                         : 'Time Slot Unavailable'
                     }
                     onPress={handleOpenBookingModal}

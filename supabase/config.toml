@@ -41,6 +41,19 @@ enable_confirmations = true
 [functions.notify-wave]
 verify_jwt = true
 
+# Razorpay webhook (HMAC), worker secret and user JWT are checked in the function.
+[functions.court-payments]
+verify_jwt = false
+
+# Keypad controllers authenticate with their own hashed device token.
+[functions.court-controller]
+verify_jwt = false
+
 # Own caller check against vault light_event_secret (see the function header).
 [functions.light-event]
+verify_jwt = false
+
+# Box door codes: the database worker (vault light_event_secret) and venue
+# owners (user JWT) are both checked in the function.
+[functions.court-door]
 verify_jwt = false

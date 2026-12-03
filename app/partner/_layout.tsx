@@ -20,7 +20,6 @@ export default function PartnerLayout(): React.ReactNode {
       }}
     >
       <Stack.Screen name="index" options={{ title: 'Venue Partner' }} />
-      <Stack.Screen name="register" options={{ title: 'List your venue' }} />
       <Stack.Screen name="[venueId]/edit" options={{ title: 'Edit venue' }} />
     </Stack>
   );

@@ -495,20 +495,84 @@ which ones are blocked by dependencies rather than effort.
 
 ## Venue Partner — owner login (23 Nov 2026)
 
-Venue owners use the same app and phone OTP. Plan and status:
-`docs/VENUE_PARTNER_PLAN.md` (phase 1 built: register, approve, assign,
-edit; prices, bookings calendar and walk-in blocking still to come).
+Venue owners use the same app but log in with **email + password**, not phone
+OTP (1 Dec 2026, Playo-Partner style). Plan and status:
+`docs/VENUE_PARTNER_PLAN.md` (phase 1 built: assign, edit; prices,
+bookings calendar and walk-in blocking still to come).
+
+- **Only the superadmin makes owners** (1 Dec 2026). Admin → Venues → add the
+  venue → "Create owner login": name, email, password. Edge Function
+  `admin-create-owner` (verify_jwt on, checks `is_superadmin`) creates the
+  auth user with `app_metadata.venue_owner = true`, then service-role-only
+  `admin_attach_venue_owner` writes the profile and the `venue_staff` owner
+  row (`20261201100000_venue_owner_email_logins.sql`). Same email again = same
+  login linked to another venue, password reset; a player's email is refused
+  (`EMAIL_IN_USE`). The admin shares email + password with the owner.
+- **Owner accounts see only owner screens.** Login screen → "Venue owner? Log
+  in with email" (`app/(auth)/owner-login.tsx`). `isVenueOwnerAccount`
+  (`src/core/auth/ownerAccount.ts`) reads `app_metadata.venue_owner`; the route
+  guard and `app/index.tsx` keep such accounts on `/partner` and `/lights`.
+  Partner home shows them Court Lights, Change password and Log out.
+- No owner self-registration (`register_venue` dropped, `20261201090000`) and
+  no phone assignment (`admin_assign_venue_owner` dropped, `20261201100000`).
+  Do not bring either back.
 
 - **Roles live in `venue_staff.role`** ('owner' | 'staff'). An owner is also
   counter staff, so they see Court Lights too. Check with `is_venue_owner` /
   `is_venue_member`, never a new table.
-- **A registered venue is `pending`** and invisible to players until an admin
-  approves it in Admin → Venues. The `venues_select` policy enforces this
+- **A `pending` venue** is invisible to players until an admin approves it in
+  Admin → Venues. The `venues_select` policy enforces this
   (approved, or admin, or that venue's owner/staff); before 23 Nov every
   venue row was readable by everyone.
 - Every owner write is a SECURITY DEFINER RPC that re-runs
   `validate_venue_input`. Cover photos only from
   `venue-images/partner/<venue_id>/`.
+
+## Court payments and payouts (live 3 Dec 2026)
+
+Razorpay checkout for court bookings. Full design and go-live steps:
+`docs/VENUE_CHECKOUT_AND_ACCESS.md`. Migrations `20261202090000`–`20261202120000`,
+functions `court-payments` and `court-controller`.
+
+- **One Razorpay account (SIXFOUR 24's)** for every venue. No Route, no linked
+  accounts. The superadmin pays each venue by hand weekly: Admin → Venue
+  Settlements (`admin_settlements`, `admin_record_payout`). Do not add Route
+  transfers back.
+- **Player picks full or 50%.** `venue_ops.sales.total` is the booking value,
+  `amount` is what was paid online; `total - amount` is paid to the owner at
+  the venue. Commission is % of `total`, capped at 50% (`venue_ops.terms`).
+  Venue owed = `amount - commission` for played, unrefunded bookings.
+- **Player cancel closes 2 hours before play** (`venue_ops.on_cancel`, only for
+  paid app bookings; `PLAYER_CANCEL_CUTOFF_MS` in the app). Inside 2 hours: no
+  cancel, no refund. Owner/superadmin cancel always refunds in full.
+- **This retires free booking**: `book_venue_slot` raises "Update the app", so
+  v16 and older APKs cannot book once the migration is applied, and a venue
+  takes online bookings only after the superadmin sets its price + commission.
+- Owner home = `OwnerSlotGrid` (hour rows per court, tap free = walk-in, tap
+  booked = details/cancel) + `OwnerDashboard`. Right under the grid, "Door and
+  lights" per court: Open door / Lights on / Lights off (`owner_court_command`),
+  always listed; a court without a controller says so. Lights come on as the
+  door opens (firmware latch sensor); the door re-latches itself, so there is
+  no lock command. This is the keypad controller, NOT the ThingsBoard blink.
+- Every password `TextField` (`secureTextEntry`) has a show/hide eye.
+
+## Box door codes through ThingsBoard (3 Dec 2026)
+
+Device contract: `docs/BOX_DOOR_CONTROLLER.md`. Migration
+`20261203090000_box_door_access.sql`, function `court-door`.
+
+- A court with `court_devices.has_door` (Akhil box court 1) gets a 6-digit door
+  code (`venue_ops.door_codes`) **the moment payment is captured**, shown in My
+  Bookings until the slot ends. `court-door` delivers it to the box as a
+  persistent ThingsBoard RPC `slotCode {code, from, until}`; a cancel sends
+  `{code, cancel:true}`. Cron `court-door-codes` retries every minute.
+- The device does the slot logic: code + # works only between from and until,
+  opens the door + lights, and locks + lights off at until.
+- Owner: a door court shows Open door / Lock door / Lights on / Lights off
+  (`owner_door_courts`, then `court-door` with the user JWT; the function reads
+  the token via `owner_door_device`, service role only). Tokens never leave
+  the server.
+- This is separate from the keypad controller (`court-controller`) above.
 
 ## Court lights — the owner's "Phase 2" (18 Nov 2026)
 

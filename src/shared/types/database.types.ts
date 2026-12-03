@@ -663,6 +663,13 @@ export interface Database {
       };
     };
     Functions: {
+      owner_dashboard: { Args: { v: string; first_day: string; last_day: string }; Returns: import('@features/partner/domain/ownerDashboard').CourtDashboard };
+      my_court_receipts: { Args: Record<never, never>; Returns: import('@features/partner/domain/ownerDashboard').CourtReceipt[] };
+      owner_cancel_slot: { Args: { booking_id: string }; Returns: undefined };
+      provision_court_controller: { Args: { v: string; c: number }; Returns: string };
+      configure_venue_checkout: { Args: { v: string; hourly: number; bps: number; linked_account: string }; Returns: undefined };
+      owner_court_command: { Args: { v: string; c: number; operation: string; minutes: number }; Returns: number };
+      reserve_court_sale: { Args: { v: string; c: number; s: string; e: string; offline_amount?: number; guest?: string; paid_via?: string; expected_amount?: number; m?: string; n?: string }; Returns: { id: string; amount: number; order_id: string | null } };
       nearby_matches: {
         Args: {
           in_lat: number;
@@ -1552,21 +1559,6 @@ export interface Database {
         Returns: { user_id: string; full_name: string; added_at: string }[];
       };
       add_venue_staff: { Args: { in_venue_id: string; in_phone: string }; Returns: undefined };
-      register_venue: {
-        Args: {
-          in_name: string;
-          in_address: string | null;
-          in_lat: number;
-          in_lng: number;
-          in_phone: string | null;
-          in_sports: string[];
-          in_courts: number;
-          in_open: string;
-          in_close: string;
-          in_slot: number;
-        };
-        Returns: string;
-      };
       update_venue_details: {
         Args: {
           in_venue_id: string;
@@ -1604,10 +1596,6 @@ export interface Database {
           status: string;
           role: string;
         }[];
-      };
-      admin_assign_venue_owner: {
-        Args: { in_venue_id: string; in_phone: string };
-        Returns: undefined;
       };
       admin_list_venue_owners: {
         Args: Record<string, never>;

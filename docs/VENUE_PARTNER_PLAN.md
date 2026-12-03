@@ -6,13 +6,13 @@ live). Phases 2–4 still plan. Phase 1 as built:
 - `venues_select` RLS now = approved, or admin, or the venue's own owner/staff.
   Before, pending/hidden venues were readable by everyone and showed on the
   Venues tab.
-- RPCs `register_venue`, `update_venue_details`, `list_my_partner_venues`,
+- RPCs `register_venue` (dropped 1 Dec), `update_venue_details`, `list_my_partner_venues`,
   `admin_assign_venue_owner`, `admin_list_venue_owners`; shared checks in
   `validate_venue_input`. Owners upload the cover photo to
   `venue-images/partner/<venue_id>/cover.jpg` (storage policy
   `venue_images_owner_write`).
 - App: `app/partner/` (home, register, `[venueId]/edit`), `src/features/partner/`,
-  Settings → VENUE → "List your venue" / "Venue Partner", Admin → Venues shows
+  Settings → VENUE → "Venue Partner" (owners/staff only), Admin → Venues shows
   the owner and "Assign owner" (superadmin).
 - Tested live in rolled-back transactions: register → pending, owner lists
   and edits it, cannot edit another venue, bad input refused, non-admin
@@ -21,9 +21,12 @@ live). Phases 2–4 still plan. Phase 1 as built:
 Decided with the owner:
 - **Same app.** A venue owner signs in with the normal phone OTP. A "Venue
   Partner" section appears only for people who own or staff a venue.
-- **Owner registers, admin approves.** Owners submit their venue; it stays
-  hidden (`status = 'pending'`) until an admin approves it. Admins can also
-  hand an existing venue to an owner by phone number.
+- **Superadmin creates owners with an email login** (changed 1 Dec 2026; was
+  "owner registers, admin approves", then briefly "assign by phone"). The
+  superadmin adds the venue and creates the owner's email + password login
+  (Edge Function `admin-create-owner`); the owner logs in with it and sees
+  only the owner screens, like Playo Partner. Self-registration and phone
+  assignment are both removed (`20261201090000`, `20261201100000`).
 - **v1 scope:** venue details and location, prices, bookings calendar,
   walk-in / blocked slots with new-booking alerts.
 
@@ -70,7 +73,7 @@ phone number is returned only to that venue's owner/staff.
 
 ## RPCs
 
-- `register_venue(...)`: any signed-in user. Creates the venue as `pending`
+- ~~`register_venue(...)`~~ dropped 1 Dec 2026. Was: any signed-in user. Created the venue as `pending`
   and makes the caller its owner.
 - `admin_assign_venue_owner(venue, phone)`: superadmin. Matches the last 10
   digits, like `add_venue_staff`.
@@ -89,7 +92,6 @@ phone number is returned only to that venue's owner/staff.
 
 | Route | Screen |
 |---|---|
-| Settings → "List your venue" | `register.tsx`: details form, "Use my current location" pin (stand at the venue), cover photo |
 | Settings → "Venue Partner" (owners/staff only) | `index.tsx`: my venues, with a Pending approval badge |
 | `[venueId]/index.tsx` | **Today's bookings first**: date strip, one column per court, booking cards (player, phone tap-to-call, source), "Block slot / Walk-in" button |
 | `[venueId]/edit.tsx` | Venue details, location, hours, courts, photo |

@@ -75,7 +75,8 @@ export default function SettingsScreen(): React.ReactNode {
   // Venue staff see Court Lights; ordinary players get an empty list.
   const lightVenues = useMyLightVenues();
   const showLights = isSuperadmin || (lightVenues.data ?? []).length > 0;
-  // Owners and staff get Venue Partner; everyone else is offered "List your venue".
+  // Owners and staff get Venue Partner. Owners are created by the superadmin
+  // (Admin → Venues → Assign owner); players cannot list a venue themselves.
   const partnerVenues = useMyPartnerVenues();
   const isPartner = (partnerVenues.data ?? []).length > 0;
 
@@ -183,22 +184,26 @@ export default function SettingsScreen(): React.ReactNode {
           <IconChevron color={M.muted} size={18} />
         </Pressable>
 
-        <AppText variant="caption" color={M.faint} style={styles.settingsLabel}>
-          VENUE
-        </AppText>
-        <Pressable
-          style={styles.settingRow}
-          onPress={() => router.push((isPartner ? '/partner' : '/partner/register') as never)}
-          accessibilityRole="button"
-        >
-          <View style={[styles.settingIcon, { backgroundColor: M.border }]}>
-            <IconBox color={M.green} size={20} />
-          </View>
-          <AppText variant="label" color={M.text} style={{ flex: 1, fontSize: 16 }}>
-            {isPartner ? 'Venue Partner' : 'List your venue'}
+        {isPartner || showLights ? (
+          <AppText variant="caption" color={M.faint} style={styles.settingsLabel}>
+            VENUE
           </AppText>
-          <IconChevron color={M.muted} size={18} />
-        </Pressable>
+        ) : null}
+        {isPartner ? (
+          <Pressable
+            style={styles.settingRow}
+            onPress={() => router.push('/partner' as never)}
+            accessibilityRole="button"
+          >
+            <View style={[styles.settingIcon, { backgroundColor: M.border }]}>
+              <IconBox color={M.green} size={20} />
+            </View>
+            <AppText variant="label" color={M.text} style={{ flex: 1, fontSize: 16 }}>
+              Venue Partner
+            </AppText>
+            <IconChevron color={M.muted} size={18} />
+          </Pressable>
+        ) : null}
 
         {showLights ? (
           <>

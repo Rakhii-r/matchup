@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useAuthStore } from '@core/auth/authStore';
 import { venueBookingRepository } from '@features/venues/data/venueBookingRepository';
 import type {
   BookSlotInput,
@@ -72,9 +73,12 @@ export function useCancelBooking() {
 /**
  * Hook to fetch all bookings for the currently signed-in user.
  */
-export function useMyBookings() {
+export function useMyBookings(refreshWhileOpen = false) {
+  const userId = useAuthStore((s) => s.session?.user.id);
   return useQuery<VenueBooking[]>({
-    queryKey: ['my-bookings'] as const,
+    queryKey: ['my-bookings', userId] as const,
+    enabled: !!userId,
+    refetchInterval: refreshWhileOpen ? 15000 : false,
     queryFn: () => venueBookingRepository.listMyBookings(),
   });
 }
