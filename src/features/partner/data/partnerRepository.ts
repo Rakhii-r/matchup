@@ -34,7 +34,7 @@ const PARTNER_ERRORS: [token: string, code: AppErrorCode, message: string][] = [
   ['UNKNOWN_SPORT', 'validation', 'Pick at least one sport.'],
   ['BAD_COURTS', 'validation', 'Courts must be between 1 and 20.'],
   ['BAD_HOURS', 'validation', 'Opening and closing must be on the hour, closing after opening.'],
-  ['BAD_SLOT', 'validation', 'Slots are 1 hour.'],
+  ['BAD_SLOT', 'validation', 'Slots are 30 minutes.'],
   ['TOO_MANY_FACILITIES', 'validation', 'Up to 20 facilities.'],
   ['BAD_IMAGE', 'validation', 'That photo could not be used. Upload it again.'],
   ['INVALID_EMAIL', 'validation', 'Enter a valid email.'],

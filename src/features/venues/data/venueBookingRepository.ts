@@ -41,9 +41,9 @@ const BOOKING_ERRORS: [string, AppErrorCode, string][] = [
   ['INVALID_COURT_NUMBER', 'validation', 'Invalid court number.'],
   ['INVALID_TIME_RANGE', 'validation', 'Invalid time range.'],
   ['CANNOT_BOOK_PAST', 'validation', 'Cannot book a slot in the past.'],
-  ['INVALID_SLOT_DURATION', 'validation', 'Courts are booked in whole hours (1, 2 or 3 hrs).'],
+  ['INVALID_SLOT_DURATION', 'validation', 'Courts are booked from 1 hour, in 30-minute steps.'],
   ['OUTSIDE_OPERATING_HOURS', 'validation', 'Selected time is outside venue operating hours.'],
-  ['UNALIGNED_SLOT_START', 'validation', 'Bookings start on the hour.'],
+  ['UNALIGNED_SLOT_START', 'validation', 'Bookings start on the hour or half hour.'],
   ['NOTES_TOO_LONG', 'validation', 'Notes cannot exceed 280 characters.'],
   ['MATCH_NOT_FOUND', 'not_found', 'Linked match was not found.'],
   ['NOT_THE_ORGANISER', 'forbidden', 'Only the match organiser can link this court booking.'],
@@ -115,7 +115,7 @@ export const venueBookingRepository = {
     const parsed = BookSlotInputSchema.parse(input);
     const {sale_id, ...order} = await paymentRequest<CheckoutOrder & {sale_id:string}>({ action: 'order', v: parsed.venueId, c: parsed.courtNumber,
       s: parsed.startTime, e: parsed.endTime, m: parsed.matchId ?? null, n: parsed.notes ?? null,
-      expected_amount: parsed.expectedAmount, half: parsed.payHalf });
+      expected_amount: parsed.expectedAmount });
     const proof = await openCheckout(order);
     const receipt = await paymentRequest<{booking: string}>({action: 'verify', sale_id, ...proof});
     const {data, error} = await supabase.from('venue_bookings').select('*').eq('id',receipt.booking).single();

@@ -26,8 +26,8 @@ export interface PartnerVenue {
   role: PartnerRole;
 }
 
-/** Every venue books in whole hours (20261123120000_hourly_bookings_only.sql). */
-export const SLOT_MINUTES = 60;
+/** 30-minute grid; bookings are 1 hr or more in 30-min steps (20261204090000_half_hour_slots.sql). */
+export const SLOT_MINUTES = 30;
 
 // On the hour only, so the hourly booking grid lines up. 24:00 is a real
 // closing time (Akhil box runs 00:00–24:00) and Postgres accepts it.

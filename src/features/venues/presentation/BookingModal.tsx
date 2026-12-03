@@ -114,8 +114,6 @@ export function BookingModal({
   const [notes, setNotes] = useState('');
   // Court lights opt-out. On by default; only shown for a court with lights.
   const [lightsWanted, setLightsWanted] = useState(true);
-  // Half: pay 50% in the app now, the rest to the owner at the venue.
-  const [payHalf, setPayHalf] = useState(false);
   const [conflictError, setConflictError] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
 
@@ -127,7 +125,6 @@ export function BookingModal({
       setSelectedMatchId(initialMatchId ?? null);
       setNotes('');
       setLightsWanted(true);
-      setPayHalf(false);
     }
   }, [visible, slot, initialMatchId]);
 
@@ -155,9 +152,8 @@ export function BookingModal({
   } (${durationLabel})`;
   const displayDate = formatDisplayDate(selectedDate);
 
-  // Paise. Whole-rupee hourly price x whole hours, so the half is exact.
+  // Paise. Players always pay the full price in the app.
   const totalPaise = Math.round(durationHours * (venue.price_per_hour ?? 0) * 100);
-  const payNowPaise = payHalf ? totalPaise / 2 : totalPaise;
   const inr = (paise: number): string => `₹${(paise / 100).toLocaleString('en-IN')}`;
 
   const priceText = venue.price_per_hour
@@ -184,8 +180,7 @@ export function BookingModal({
     bookSlot.mutate(
       {
         venueId: venue.id,
-        expectedAmount: payNowPaise,
-        payHalf,
+        expectedAmount: totalPaise,
         courtNumber,
         startTime: slot.startTime,
         endTime: slot.endTime,
@@ -401,26 +396,8 @@ export function BookingModal({
                 <AppText variant="label" color={M.text}>
                   Payment
                 </AppText>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      label={`Full ${inr(totalPaise)}`}
-                      variant={payHalf ? 'secondary' : 'primary'}
-                      onPress={() => setPayHalf(false)}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      label={`50% ${inr(totalPaise / 2)}`}
-                      variant={payHalf ? 'primary' : 'secondary'}
-                      onPress={() => setPayHalf(true)}
-                    />
-                  </View>
-                </View>
                 <AppText variant="caption" color={M.muted}>
-                  {payHalf
-                    ? `Pay ${inr(totalPaise / 2)} now. Pay the remaining ${inr(totalPaise / 2)} at the venue.`
-                    : `Pay the full ${inr(totalPaise)} now.`}{' '}
+                  Pay the full {inr(totalPaise)} now.{' '}
                   Cancel up to 2 hours before play (by{' '}
                   {new Date(Date.parse(slot.startTime) - 2 * 3600_000).toLocaleString('en-IN', {
                     timeZone: 'Asia/Kolkata',
@@ -535,7 +512,7 @@ export function BookingModal({
               />
             ) : (
               <Button
-                label={bookSlot.isPending ? 'Processing payment…' : `Pay ${inr(payNowPaise)} and book`}
+                label={bookSlot.isPending ? 'Processing payment…' : `Pay ${inr(totalPaise)} and book`}
                 onPress={handleConfirm}
                 loading={bookSlot.isPending}
                 disabled={bookSlot.isPending || !venue.price_per_hour}

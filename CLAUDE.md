@@ -484,14 +484,15 @@ which ones are blocked by dependencies rather than effort.
   `app/match/join.tsx` reads `?code=`; joining still needs the tap.
 - Game Details "Change" play area uses `router.dismissTo('/match/create/area')`:
   Resume from Home opens details with Home behind it, so `back()` left the wizard.
-- **Courts book in whole hours only** (`20261123120000_hourly_bookings_only.sql`).
-  Every venue has `slot_duration_minutes = 60`; `validate_venue_input` refuses
-  any other slot and opening/closing times not on the hour; `book_venue_slot`
-  refuses a start not on the hour in IST (`UNALIGNED_SLOT_START`) and a length
-  that is not a multiple of 60 (`INVALID_SLOT_DURATION`). App choices are
-  1/2/3 hrs (`CourtSlotPickerSheet`, `SLOT_DURATIONS_MIN`); the partner form
-  has no slot picker. Check "on the hour" in Asia/Kolkata, never UTC: IST is
-  +5:30, so a UTC check would refuse every real slot.
+- **Courts book on a 30-minute grid** (`20261204090000_half_hour_slots.sql`,
+  replacing the whole-hour rule of `20261123120000`). Every venue has
+  `slot_duration_minutes = 30` (`update_venue_details` always stores 30);
+  `reserve_court_sale` refuses a start not on :00/:30 IST
+  (`UNALIGNED_SLOT_START`) and a length under 1 hour or not a 30-minute step.
+  Price = hourly price x hours (1.5 hrs = 1.5x). App choices are 1, 1.5, 2,
+  2.5, 3 hrs (`CourtSlotPickerSheet`); owner walk-ins the same (`OwnerSlotGrid`
+  has 30-min rows). Opening/closing stay on the hour. Check times in
+  Asia/Kolkata, never UTC: IST is +5:30.
 
 ## Venue Partner — owner login (23 Nov 2026)
 
@@ -538,7 +539,9 @@ functions `court-payments` and `court-controller`.
   accounts. The superadmin pays each venue by hand weekly: Admin → Venue
   Settlements (`admin_settlements`, `admin_record_payout`). Do not add Route
   transfers back.
-- **Player picks full or 50%.** `venue_ops.sales.total` is the booking value,
+- **Players pay in full in the app** (since 4 Dec 2026 the 50% choice is gone
+  from `BookingModal`; the server still accepts `half` from v17/v18 APKs).
+  `venue_ops.sales.total` is the booking value,
   `amount` is what was paid online; `total - amount` is paid to the owner at
   the venue. Commission is % of `total`, capped at 50% (`venue_ops.terms`).
   Venue owed = `amount - commission` for played, unrefunded bookings.

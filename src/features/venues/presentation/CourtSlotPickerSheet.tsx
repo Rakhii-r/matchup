@@ -79,10 +79,12 @@ export interface CourtSlotPickerSheetProps {
   style?: StyleProp<ViewStyle>;
 }
 
-// Whole hours only (20261123120000_hourly_bookings_only.sql).
+// 1 hr or more in 30-min steps (20261204090000_half_hour_slots.sql).
 const DURATION_OPTIONS = [
   { minutes: 60, label: '1 hr' },
+  { minutes: 90, label: '1.5 hrs' },
   { minutes: 120, label: '2 hrs' },
+  { minutes: 150, label: '2.5 hrs' },
   { minutes: 180, label: '3 hrs' },
 ];
 

@@ -224,7 +224,7 @@ export function VenueFormFields({
       </View>
 
       <AppText variant="caption" muted>
-        Courts are booked in 1-hour slots. Opening and closing times must be on the hour.
+        Courts are booked from 1 hour, in 30-minute steps. Opening and closing times must be on the hour.
       </AppText>
 
       <TextField

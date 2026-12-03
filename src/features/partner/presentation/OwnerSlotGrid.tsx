@@ -13,21 +13,25 @@ import { TextField } from '@shared/ui/TextField';
 
 const METHODS = ['Cash', 'UPI', 'Card', 'Other'] as const;
 type Method = (typeof METHODS)[number];
+const STEP_MS = 30 * 60_000;
+// Walk-ins follow the app rule: 1 hr or more in 30-min steps.
+const WALK_IN_MINUTES = [60, 90, 120, 150, 180];
 
 interface Row {
-  hour: number;
   label: string;
   startIso: string;
-  endIso: string;
   startMs: number;
   booking: CourtDayBooking | undefined;
 }
 
-const hourLabel = (h: number): string => {
-  const hh = h % 24;
+/** Minutes after midnight -> "04:30 pm". */
+const timeLabel = (minutes: number): string => {
+  const hh = Math.floor(minutes / 60) % 24;
+  const mm = String(minutes % 60).padStart(2, '0');
   const suffix = hh < 12 ? 'am' : 'pm';
-  return `${String(hh % 12 === 0 ? 12 : hh % 12).padStart(2, '0')}:00 ${suffix}`;
+  return `${String(hh % 12 === 0 ? 12 : hh % 12).padStart(2, '0')}:${mm} ${suffix}`;
 };
+const hoursLabel = (minutes: number): string => (minutes === 60 ? '1 hr' : `${minutes / 60} hrs`);
 
 const dayTitle = (day: string): string =>
   new Date(day + 'T00:00:00+05:30').toLocaleDateString('en-IN', {
@@ -38,9 +42,9 @@ const dayTitle = (day: string): string =>
   });
 
 /**
- * Owner home slot grid (Playo Partner style): one row per hour per court for a
- * day, booked or free. Tap a free future hour to record a paid-at-venue walk-in;
- * tap a booked hour to see who booked it or cancel it.
+ * Owner home slot grid (Playo Partner style): one row per 30 minutes per court
+ * for a day, booked or free. Tap a free future row to record a paid-at-venue
+ * walk-in starting there (1 hr or more); tap a booked row to see or cancel it.
  */
 export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNode {
   const { colors } = useTheme();
@@ -53,6 +57,7 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
   const [customer, setCustomer] = useState('');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<Method>('Cash');
+  const [walkInMinutes, setWalkInMinutes] = useState(60);
 
   const query = useOwnerDashboard(venue.id, day, day);
   const walkIn = useOwnerWrite(partnerRepository.recordWalkIn);
@@ -65,14 +70,13 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
       (b) => b.status === 'confirmed' && b.court === court,
     );
     const out: Row[] = [];
-    for (let h = openHour; h < closeHour; h += 1) {
-      const startMs = Date.parse(`${day}T${String(h).padStart(2, '0')}:00:00+05:30`);
-      const endMs = startMs + 3600_000;
+    const dayStartMs = Date.parse(`${day}T00:00:00+05:30`);
+    for (let m = openHour * 60; m < closeHour * 60; m += 30) {
+      const startMs = dayStartMs + m * 60_000;
+      const endMs = startMs + STEP_MS;
       out.push({
-        hour: h,
-        label: `${hourLabel(h)} - ${hourLabel(h + 1)}`,
+        label: `${timeLabel(m)} - ${timeLabel(m + 30)}`,
         startIso: new Date(startMs).toISOString(),
-        endIso: new Date(endMs).toISOString(),
         startMs,
         booking: live.find((b) => Date.parse(b.starts) < endMs && Date.parse(b.ends) > startMs),
       });
@@ -84,10 +88,14 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
   // Render-time clock: the last refresh (every 15 s), so rendering stays pure.
   const clock = query.dataUpdatedAt || now;
 
+  const priceFor = (minutes: number): string =>
+    query.data?.price ? String((query.data.price * minutes) / 60) : '';
+
   const pickFree = (row: Row): void => {
     setPicked(row);
     setCustomer('');
-    setAmount(query.data?.price ? String(query.data.price) : '');
+    setWalkInMinutes(60);
+    setAmount(priceFor(60));
     setMethod('Cash');
   };
 
@@ -102,7 +110,7 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
         venueId: venue.id,
         court,
         startIso: picked.startIso,
-        endIso: picked.endIso,
+        endIso: new Date(picked.startMs + walkInMinutes * 60_000).toISOString(),
         customer: customer.trim(),
         amountPaise: Math.round(+amount * 100),
         method,
@@ -122,7 +130,9 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
       b.receipt,
       b.paid_online != null && b.source === 'app' ? `Paid online ${rupees(b.paid_online)}` : null,
       b.due_at_venue > 0 ? `Collect at venue ${rupees(b.due_at_venue)}` : null,
-      b.source === 'offline' && b.paid_online != null ? `Collected ${rupees(b.paid_online)} ${b.method ?? ''}` : null,
+      b.source === 'offline' && b.paid_online != null
+        ? `Collected ${rupees(b.paid_online)} ${b.method ?? ''}`
+        : null,
     ].filter(Boolean);
     const canCancel = Date.parse(b.ends) > (query.dataUpdatedAt || now);
     Alert.alert(`Court ${b.court} · ${row.label}`, lines.join('\n'), [
@@ -144,7 +154,9 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
                       text: 'Cancel booking',
                       style: 'destructive',
                       onPress: () =>
-                        cancel.mutate(b.id, { onError: (e) => Alert.alert('Could not cancel', e.message) }),
+                        cancel.mutate(b.id, {
+                          onError: (e) => Alert.alert('Could not cancel', e.message),
+                        }),
                     },
                   ],
                 ),
@@ -160,7 +172,8 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
         <View style={{ flex: 1 }}>
           <AppText variant="heading">{dayTitle(day)}</AppText>
           <AppText muted variant="caption">
-            {booked} of {rows.length} hours booked{venue.courtsCount > 1 ? ` on court ${court}` : ''}
+            {booked} of {rows.length} half-hour slots booked
+            {venue.courtsCount > 1 ? ` on court ${court}` : ''}
           </AppText>
         </View>
         {query.isFetching ? <ActivityIndicator color={colors.primary} /> : null}
@@ -186,15 +199,19 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
       ) : null}
 
       {query.isError ? (
-        <Button label="Could not load slots. Retry" variant="secondary" onPress={() => void query.refetch()} />
+        <Button
+          label="Could not load slots. Retry"
+          variant="secondary"
+          onPress={() => void query.refetch()}
+        />
       ) : null}
 
       {rows.map((row) => {
-        const past = row.startMs + 3600_000 <= clock;
+        const past = row.startMs + STEP_MS <= clock;
         const b = row.booking;
-        const isPicked = picked?.hour === row.hour;
+        const isPicked = picked?.startMs === row.startMs;
         return (
-          <View key={row.hour}>
+          <View key={row.startMs}>
             <Pressable
               disabled={!b && past}
               onPress={() => (b ? showBooked(row) : pickFree(row))}
@@ -225,7 +242,22 @@ export function OwnerSlotGrid({ venue }: { venue: PartnerVenue }): React.ReactNo
             </Pressable>
             {isPicked ? (
               <View style={styles.form}>
-                <AppText variant="label">Walk-in · {row.label}</AppText>
+                <AppText variant="label">
+                  Walk-in from {row.label.split(' - ')[0]} · {hoursLabel(walkInMinutes)}
+                </AppText>
+                <View style={styles.methods}>
+                  {WALK_IN_MINUTES.map((minutes) => (
+                    <Button
+                      key={minutes}
+                      label={hoursLabel(minutes)}
+                      variant={walkInMinutes === minutes ? 'primary' : 'secondary'}
+                      onPress={() => {
+                        setWalkInMinutes(minutes);
+                        setAmount(priceFor(minutes));
+                      }}
+                    />
+                  ))}
+                </View>
                 <TextField label="Customer name" value={customer} onChangeText={setCustomer} />
                 <TextField
                   label="Amount collected (₹)"
@@ -296,7 +328,12 @@ const makeStyles = (colors: AppColors) =>
       borderColor: colors.border,
       justifyContent: 'center',
     },
-    status: { flex: 1, borderRadius: radius.sm, justifyContent: 'center', paddingHorizontal: spacing.xs },
+    status: {
+      flex: 1,
+      borderRadius: radius.sm,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xs,
+    },
     form: { gap: spacing.sm, paddingVertical: spacing.sm },
     methods: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   });
