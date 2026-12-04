@@ -212,14 +212,18 @@ export const partnerRepository = {
     return (data ?? []) as unknown as number[];
   },
 
-  /** Owner: open/lock the door or switch the lights, live on the box (court-door). */
+  /**
+   * Owner: open/lock the door or switch the lights, live on the box (court-door).
+   * `minutes` (open only): the box locks the door again after that long.
+   */
   async doorCommand(
     venueId: string,
     court: number,
     action: 'open' | 'lock' | 'lights_on' | 'lights_off',
+    minutes?: number,
   ): Promise<void> {
     const { error } = await supabase.functions.invoke('court-door', {
-      body: { venue_id: venueId, court, action },
+      body: { venue_id: venueId, court, action, minutes },
     });
     if (!error) return;
     const context = (error as { context?: Response }).context;

@@ -117,3 +117,12 @@ export function validDay(value: string) {
   const date = new Date(value + 'T00:00:00Z');
   return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
+
+const clock = (date: string) =>
+  new Date(date).toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+/** "5:00 pm–6:30 pm" in IST. */
+export const slotTimes = (starts: string, ends: string) => `${clock(starts)}–${clock(ends)}`;

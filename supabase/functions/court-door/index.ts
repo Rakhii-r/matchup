@@ -6,8 +6,9 @@
  *  - The database (vault light_event_secret, same secret as light-event) with
  *    { work: true }: deliver door codes. Each is a PERSISTENT oneway RPC
  *    `slotCode`, so ThingsBoard holds it until the box is online, up to the slot end.
- *  - A venue owner (user JWT) with { venue_id, court, action }:
+ *  - A venue owner (user JWT) with { venue_id, court, action, minutes? }:
  *    open | lock | lights_on | lights_off, sent live (5 s; 504 = box offline).
+ *    open carries minutes (5, 15, 30 or 60): the box locks again after that.
  * Never put device tokens or ThingsBoard credentials in a response or log.
  */
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -18,6 +19,7 @@ const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
 });
 const HOST = (env('TB_HOST') || 'https://thingsboard.cloud').replace(/\/+$/, '');
 const DEVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const OPEN_MINUTES = [5, 15, 30, 60];
 const ACTIONS: Record<string, [string, Record<string, string>]> = {
   open: ['door', { state: 'open' }],
   lock: ['door', { state: 'lock' }],
@@ -30,7 +32,8 @@ const json = (status: number, body: Record<string, unknown>) =>
 
 async function authorization(): Promise<string> {
   if (env('TB_API_KEY')) return `ApiKey ${env('TB_API_KEY')}`;
-  if (!env('TB_USERNAME') || !env('TB_PASSWORD')) throw new Error('ThingsBoard credentials missing');
+  if (!env('TB_USERNAME') || !env('TB_PASSWORD'))
+    throw new Error('ThingsBoard credentials missing');
   const res = await fetch(`${HOST}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -57,7 +60,8 @@ async function rpc(
     return 'Invalid TB_RPC_DEVICES configuration';
   }
   const id = devices[deviceToken];
-  if (typeof id !== 'string' || !DEVICE_ID.test(id)) return 'This court is not linked to its ThingsBoard device';
+  if (typeof id !== 'string' || !DEVICE_ID.test(id))
+    return 'This court is not linked to its ThingsBoard device';
   try {
     const persistent = opts.persistentUntil !== undefined;
     const expirationTime = persistent ? opts.persistentUntil! : Date.now() + 5000;
@@ -79,16 +83,27 @@ async function deliverCodes(): Promise<number> {
   const { data, error } = await db.rpc('door_code_work');
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as {
-    booking: string; code: string; starts: string; ends: string; cancel: boolean; device_token: string;
+    booking: string;
+    code: string;
+    starts: string;
+    ends: string;
+    cancel: boolean;
+    device_token: string;
   }[];
   for (const r of rows) {
     const until = Math.floor(Date.parse(r.ends) / 1000);
     const params = r.cancel
       ? { code: r.code, cancel: true }
       : { code: r.code, from: Math.floor(Date.parse(r.starts) / 1000), until };
-    const failure = await rpc(r.device_token, 'slotCode', params, { persistentUntil: until * 1000 });
+    const failure = await rpc(r.device_token, 'slotCode', params, {
+      persistentUntil: until * 1000,
+    });
     if (failure) console.error(`court-door: code for ${r.booking} not delivered: ${failure}`);
-    await db.rpc('door_code_done', { in_booking: r.booking, in_cancel: r.cancel, in_error: failure });
+    await db.rpc('door_code_done', {
+      in_booking: r.booking,
+      in_cancel: r.cancel,
+      in_error: failure,
+    });
   }
   return rows.length;
 }
@@ -133,6 +148,13 @@ Deno.serve(async (req) => {
         : 'No door controller on this court.',
     });
   }
-  const failure = await rpc(token, action[0], action[1], {});
+  let params: Record<string, unknown> = action[1];
+  if (body.action === 'open') {
+    const minutes = Number(body.minutes ?? 15);
+    if (!OPEN_MINUTES.includes(minutes))
+      return json(400, { error: 'Choose 5, 15, 30 or 60 minutes.' });
+    params = { ...params, minutes };
+  }
+  const failure = await rpc(token, action[0], params, {});
   return failure ? json(502, { error: failure }) : json(200, { ok: true });
 });

@@ -1,243 +1,149 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, View } from 'react-native';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { ActivityIndicator, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 
 import { partnerRepository } from '@features/partner/data/partnerRepository';
-import { courtTime, periodDates, rupees, validDay, type Period } from '../domain/ownerDashboard';
+import { periodDates, rupees } from '../domain/ownerDashboard';
 import type { PartnerVenue } from '../domain/partnerSchema';
-import { OwnerSlotGrid } from './OwnerSlotGrid';
-import { useOwnerDashboard, useOwnerWrite } from './usePartner';
+import { Chips, HOME_PERIODS, KpiCard, NavCard, PERIOD_LABELS } from './OwnerKpi';
+import { useOwnerDashboard } from './usePartner';
+import { spacing } from '@shared/theme';
 import { AppText } from '@shared/ui/AppText';
 import { Button } from '@shared/ui/Button';
-import { TextField } from '@shared/ui/TextField';
-import { useTheme } from '@shared/theme/ThemeContext';
+import {
+  IconBarChart,
+  IconBulb,
+  IconCalendar,
+  IconCoin,
+  IconGrid,
+  IconUser,
+  IconCheckCircle,
+} from '@shared/ui/icons';
 
-const periods: Period[] = ['Today', 'This week', 'This month', 'Custom dates'];
-type DoorAction = 'open' | 'lock' | 'lights_on' | 'lights_off';
-const doorLabels: Record<DoorAction, string> = {
-  open: 'Open door',
-  lock: 'Lock door',
-  lights_on: 'Lights on',
-  lights_off: 'Lights off',
-};
+type HomePeriod = (typeof HOME_PERIODS)[number];
+
+const hrs = (h: number) => `${Math.round(h * 10) / 10} ${h === 1 ? 'hr' : 'hrs'}`;
 
 /**
- * Owner home. Top: the day's slot grid. Below: money for a period (by play
- * date), what SIXFOUR 24 still owes the venue, recent weekly payouts, and the
- * keypad court controls.
+ * Owner home: KPI cards for the chosen period, then one card per area. Each
+ * card opens its own screen under /partner/[venueId]/ (bookings, slots, door,
+ * money).
  */
 export function OwnerDashboard({ venue }: { venue: PartnerVenue }) {
-  const { colors } = useTheme();
-  const [period, setPeriod] = useState<Period>('This week');
-  const [customStart, setStart] = useState(periodDates('Today')[0]);
-  const [customEnd, setEnd] = useState(customStart);
-  const [first, last] = period === 'Custom dates' ? [customStart, customEnd] : periodDates(period);
-  const valid = validDay(first) && validDay(last) && first <= last;
-  const [minutes, setMinutes] = useState('15');
-  const query = useOwnerDashboard(venue.id, first, last, valid);
-  const command = useOwnerWrite(
-    (input: { court: number; op: 'unlock' | 'on' | 'off'; minutes: number }) =>
-      partnerRepository.courtCommand(venue.id, input.court, input.op, input.minutes),
-  );
+  const router = useRouter();
+  const [period, setPeriod] = useState<HomePeriod>('Today');
+  const [first, last] = periodDates(period);
+  const [today] = periodDates('Today');
+  const query = useOwnerDashboard(venue.id, first, last);
+  // The slots card is always about today, whatever the period.
+  const todayQuery = useOwnerDashboard(venue.id, today, today, period !== 'Today');
   const doorCourts = useQuery({
     queryKey: ['partner', 'door-courts', venue.id],
     queryFn: () => partnerRepository.doorCourts(venue.id),
   });
-  const door = useMutation({
-    mutationFn: (input: { court: number; action: DoorAction }) =>
-      partnerRepository.doorCommand(venue.id, input.court, input.action),
-    onSuccess: (_, input) => Alert.alert(doorLabels[input.action] + ': sent to court ' + input.court),
-    onError: (e) => Alert.alert('Could not send', e.message),
-  });
-  const sendDoor = (court: number, action: DoorAction) =>
-    Alert.alert(doorLabels[action] + ' on court ' + court + '?', undefined, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Confirm', onPress: () => door.mutate({ court, action }) },
-    ]);
 
-  const card = {
-    padding: 14,
-    gap: 8,
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 12,
-  };
-  const row = { flexDirection: 'row', flexWrap: 'wrap', gap: 6 } as const;
   const data = query.data;
-  const money = data?.money;
-  const bookings = data?.bookings.filter((b) => b.status === 'confirmed') ?? [];
-  const hours = (source: 'app' | 'offline') =>
-    bookings.filter((b) => b.source === source).reduce((sum, b) => sum + b.hours, 0);
+  const go = (screen: string, filter?: 'online' | 'walkin') =>
+    router.push({
+      pathname: `/partner/${venue.id}/${screen}`,
+      params: filter ? { period, filter } : { period },
+    } as never);
 
-  const sendCommand = (court: number, op: 'unlock' | 'on' | 'off') => {
-    if (!/^\d+$/.test(minutes) || +minutes < 1 || +minutes > 120) {
-      Alert.alert('Choose 1–120 maintenance minutes');
-      return;
-    }
-    Alert.alert(
-      op === 'unlock'
-        ? 'Open the door of court ' + court + '?'
-        : (op === 'on' ? 'Switch on' : 'Switch off') + ' the lights of court ' + court + '?',
-      op === 'unlock' ? 'The lights switch on as the door opens.' : undefined,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Confirm',
-          onPress: () =>
-            command.mutate(
-              { court, op, minutes: +minutes },
-              { onError: (e) => Alert.alert('Could not send', e.message) },
-            ),
-        },
-      ],
+  if (query.isLoading) return <ActivityIndicator />;
+  if (!data) {
+    return (
+      <Button
+        label="Couldn't load your dashboard. Try again"
+        variant="secondary"
+        onPress={() => void query.refetch()}
+      />
     );
-  };
+  }
+
+  const live = data.bookings.filter((b) => b.status === 'confirmed');
+  const online = live.filter((b) => b.source === 'app');
+  const walkIns = live.filter((b) => b.source === 'offline');
+  const hours = live.reduce((sum, b) => sum + b.hours, 0);
+  const money = data.money;
+
+  const todayData = period === 'Today' ? data : todayQuery.data;
+  const halfHours = Math.max(
+    0,
+    (Number(venue.closeTime.slice(0, 2)) - Number(venue.openTime.slice(0, 2))) * 2,
+  );
+  const bookedHalfHours = Math.round(
+    (todayData?.bookings ?? [])
+      .filter((b) => b.status === 'confirmed')
+      .reduce((sum, b) => sum + b.hours, 0) * 2,
+  );
+  const controlled = [
+    ...new Set([
+      ...(doorCourts.data ?? []),
+      ...data.courts.filter((c) => c.configured).map((c) => c.court),
+    ]),
+  ].sort((a, b) => a - b);
 
   return (
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: spacing.sm }}>
       <AppText variant="heading">{venue.name}</AppText>
-      <OwnerSlotGrid venue={venue} />
-      {data && (
-        <View style={card}>
-          <AppText variant="heading">Door and lights</AppText>
-          <AppText muted variant="caption">
-            Open door unlocks the court and the playing lights switch on as the door opens. The door
-            locks again by itself when it closes. Outside a booking, the lights stay on for the
-            minutes below.
-          </AppText>
-          <TextField
-            label="Minutes (outside a booking)"
-            value={minutes}
-            onChangeText={setMinutes}
-            keyboardType="numeric"
-          />
-          {data.courts.map((d) => {
-            const online = !!d.seen && query.dataUpdatedAt - Date.parse(d.seen) < 20000;
-            if (doorCourts.data?.includes(d.court)) {
-              return (
-                <View key={d.court} style={{ gap: 6, paddingVertical: 6 }}>
-                  <AppText variant="label">Court {d.court} · Box controller</AppText>
-                  <AppText muted variant="caption">
-                    Players open the door with their booking code during their slot. The door locks
-                    and the lights switch off when the slot ends.
-                  </AppText>
-                  <View style={row}>
-                    {(Object.keys(doorLabels) as DoorAction[]).map((action) => (
-                      <Button
-                        key={action}
-                        label={doorLabels[action]}
-                        disabled={door.isPending}
-                        variant={action === 'open' ? 'primary' : 'secondary'}
-                        onPress={() => sendDoor(d.court, action)}
-                      />
-                    ))}
-                  </View>
-                </View>
-              );
-            }
-            return (
-              <View key={d.court} style={{ gap: 6, paddingVertical: 6 }}>
-                <AppText variant="label">
-                  Court {d.court} ·{' '}
-                  {!d.configured
-                    ? 'No controller installed'
-                    : online
-                      ? 'Online'
-                      : 'Controller offline'}
-                </AppText>
-                {!d.configured ? (
-                  <AppText muted variant="caption">
-                    Ask the SIXFOUR 24 team to install the door and lights controller on this court.
-                  </AppText>
-                ) : (
-                  <>
-                    {d.seen && (
-                      <AppText>
-                        Door {d.locked ? 'locked' : 'open'} · Lights {d.lit ? 'on' : 'off'} · as of{' '}
-                        {courtTime(d.seen)}
-                      </AppText>
-                    )}
-                    {d.last_result && <AppText muted>Last command: {d.last_result}</AppText>}
-                    <View style={row}>
-                      {(['unlock', 'on', 'off'] as const).map((op, i) => (
-                        <Button
-                          key={op}
-                          label={['Open door', 'Lights on', 'Lights off'][i]!}
-                          disabled={!online || command.isPending}
-                          variant={op === 'unlock' ? 'primary' : 'secondary'}
-                          onPress={() => sendCommand(d.court, op)}
-                        />
-                      ))}
-                    </View>
-                  </>
-                )}
-              </View>
-            );
-          })}
-        </View>
-      )}
+      <Chips options={HOME_PERIODS} value={period} onChange={setPeriod} labels={PERIOD_LABELS} />
 
-      <View style={row}>
-        {periods.map((p) => (
-          <Button
-            key={p}
-            label={p}
-            variant={period === p ? 'primary' : 'secondary'}
-            onPress={() => setPeriod(p)}
-          />
-        ))}
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        <KpiCard
+          icon={(c) => <IconCalendar size={14} color={c} />}
+          label="Bookings"
+          value={String(live.length)}
+          caption={hrs(hours)}
+          onPress={() => go('bookings')}
+        />
+        <KpiCard
+          icon={(c) => <IconCoin size={14} color={c} />}
+          label="Collected"
+          value={rupees(money.online + money.offline - money.refunds)}
+          caption="Online and walk-in"
+          onPress={() => go('money')}
+        />
       </View>
-      {period === 'Custom dates' && (
-        <View style={card}>
-          <TextField label="From (YYYY-MM-DD)" value={customStart} onChangeText={setStart} />
-          <TextField label="Through (YYYY-MM-DD)" value={customEnd} onChangeText={setEnd} />
-        </View>
-      )}
-      {!valid && <AppText>Enter a valid start and end date.</AppText>}
-      {valid && query.isLoading && <ActivityIndicator />}
-      {query.isError && <Button label="Reload" onPress={() => void query.refetch()} />}
-      {valid && data && money && (
-        <>
-          <View style={card}>
-            <AppText variant="caption">
-              PLAY DATE · {first} — {last} IST
-            </AppText>
-            <AppText variant="heading">{hours('app') + hours('offline')} hours booked</AppText>
-            <AppText>
-              {hours('app')} app hours · {hours('offline')} walk-in hours
-            </AppText>
-          </View>
-          <View style={card}>
-            <AppText variant="heading">Money</AppText>
-            <AppText>Paid online (to SIXFOUR 24) {rupees(money.online)}</AppText>
-            <AppText>
-              SIXFOUR 24 commission {rupees(money.commission)}
-              {data.bps !== null ? ` · ${data.bps / 100}%` : ''}
-            </AppText>
-            <AppText>Balance to collect at venue (half payments) {rupees(money.at_venue)}</AppText>
-            <AppText>Walk-ins collected {rupees(money.offline)}</AppText>
-            <AppText>Refunded to players {rupees(money.refunds)}</AppText>
-          </View>
-          <View style={card}>
-            <AppText variant="heading">Payouts from SIXFOUR 24</AppText>
-            <AppText variant="label">Owed to you now {rupees(money.unpaid)}</AppText>
-            <AppText muted variant="caption">
-              Online payments for played slots, minus commission. Paid to you weekly.
-            </AppText>
-            {data.payouts.length === 0 ? (
-              <AppText muted>No payouts yet.</AppText>
-            ) : (
-              data.payouts.map((p) => (
-                <AppText key={p.id}>
-                  {courtTime(p.date)} · {rupees(p.amount)} · {p.bookings} bookings · Ref{' '}
-                  {p.reference}
-                </AppText>
-              ))
-            )}
-          </View>
-        </>
-      )}
+      <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        <KpiCard
+          tone="online"
+          icon={(c) => <IconCheckCircle size={14} color={c} />}
+          label="Online"
+          value={String(online.length)}
+          caption={rupees(money.online)}
+          onPress={() => go('bookings', 'online')}
+        />
+        <KpiCard
+          tone="walkin"
+          icon={(c) => <IconUser size={14} color={c} />}
+          label="Walk-in"
+          value={String(walkIns.length)}
+          caption={rupees(money.offline)}
+          onPress={() => go('bookings', 'walkin')}
+        />
+      </View>
+
+      {controlled.length > 0 ? (
+        <NavCard
+          icon={(c) => <IconBulb size={18} color={c} />}
+          label="Door and lights"
+          value={controlled.map((c) => `Court ${c}`).join(', ')}
+          onPress={() => go('door')}
+        />
+      ) : null}
+      <NavCard
+        icon={(c) => <IconGrid size={18} color={c} />}
+        label="Slots today"
+        value={todayData ? `${bookedHalfHours} of ${halfHours * venue.courtsCount} booked` : '…'}
+        onPress={() => go('slots')}
+      />
+      <NavCard
+        icon={(c) => <IconBarChart size={18} color={c} />}
+        label="Owed to you"
+        value={rupees(money.unpaid)}
+        onPress={() => go('money')}
+      />
     </View>
   );
 }

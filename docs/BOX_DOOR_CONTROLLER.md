@@ -10,7 +10,7 @@ below. Schema: `supabase/migrations/20261203090000_box_door_access.sql`.
 
 | Method     | Params                                            | Device does                                                                 |
 |------------|---------------------------------------------------|-----------------------------------------------------------------------------|
-| `door`     | `{ "state": "open" }` / `{ "state": "lock" }`     | Owner button. `open`: release the lock **and switch the lights on**. `lock`: lock now. |
+| `door`     | `{ "state": "open", "minutes": 15 }` / `{ "state": "lock" }` | Owner button. `open`: release the lock **and switch the lights on**, then after `minutes` (5, 15, 30 or 60) lock and switch the lights off, unless a booking code's slot is running. `lock`: lock now. |
 | `lights`   | `{ "state": "on" }` / `{ "state": "off" }`        | Owner button. Switch the playing lights.                                    |
 | `slotCode` | `{ "code": "123456", "from": 1764750000, "until": 1764753600 }` | Store this code for a booking. `from`/`until` are Unix seconds (UTC). |
 | `slotCode` | `{ "code": "123456", "cancel": true }`            | Booking cancelled: delete the stored code.                                  |

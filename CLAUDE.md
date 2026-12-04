@@ -571,7 +571,12 @@ Device contract: `docs/BOX_DOOR_CONTROLLER.md`. Migration
   `{code, cancel:true}`. Cron `court-door-codes` retries every minute.
 - The device does the slot logic: code + # works only between from and until,
   opens the door + lights, and locks + lights off at until.
-- Owner: a door court shows Open door / Lock door / Lights on / Lights off
+- Owner home (4 Dec 2026) is KPI cards (`OwnerDashboard` + `OwnerKpi`):
+  Bookings, Collected, Online, Walk-in for Today/Week/Month, then cards that
+  open `app/partner/[venueId]/{bookings,slots,door,money}.tsx`. Door open
+  takes 5/15/30/60 min (`door {state:'open', minutes}`); the box re-locks.
+  The box reports no state yet, so the door screen shows what this phone last sent.
+- Owner: a door court shows Open door / Lock now / Lights on / Lights off
   (`owner_door_courts`, then `court-door` with the user JWT; the function reads
   the token via `owner_door_device`, service role only). Tokens never leave
   the server.
