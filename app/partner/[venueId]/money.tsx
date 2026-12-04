@@ -104,6 +104,7 @@ export default function OwnerMoneyScreen(): React.ReactNode {
                 `SIXFOUR 24 commission${data.bps !== null ? ` · ${data.bps / 100}%` : ''}`,
                 money.commission,
               )}
+              {line('GST on commission · 18%', money.gst ?? 0)}
               {money.at_venue > 0 ? line('Still to collect at the venue', money.at_venue) : null}
               {line('Walk-ins collected', money.offline)}
               {line('Refunded to players', money.refunds)}
@@ -112,7 +113,7 @@ export default function OwnerMoneyScreen(): React.ReactNode {
               <AppText variant="heading">Payouts from SIXFOUR 24</AppText>
               {line('Owed to you now', money.unpaid)}
               <AppText muted variant="caption">
-                Online payments for played slots, minus commission. Paid to you weekly.
+                Played online slots, minus commission and its GST. Paid to you weekly.
               </AppText>
               {data.payouts.length === 0 ? (
                 <AppText muted>

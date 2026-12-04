@@ -107,7 +107,7 @@ function VenueCard({
       <AppText variant="label">Owed {rupees(v.owed)}</AppText>
       <AppText muted variant="caption">
         {v.bookings} played bookings · online {rupees(v.online)} · commission {rupees(v.commission)}
-        {v.bps !== null ? ` (${v.bps / 100}%)` : ''}
+        {v.bps !== null ? ` (${v.bps / 100}%)` : ''} · GST {rupees(v.gst ?? 0)}
       </AppText>
       {v.at_venue > 0 ? (
         <AppText muted variant="caption">
@@ -136,7 +136,7 @@ function VenueCard({
         ? (lines.data ?? []).map((l) => (
             <AppText key={l.id} variant="caption">
               {courtTime(l.starts)} · Court {l.court} · {l.customer} · {l.pay_mode === 'half' ? 'Half' : 'Full'}{' '}
-              {rupees(l.online)} − {rupees(l.commission)} = {rupees(l.owed)}
+              {rupees(l.online)} − {rupees(l.commission)} − GST {rupees(l.gst ?? 0)} = {rupees(l.owed)}
             </AppText>
           ))
         : null}

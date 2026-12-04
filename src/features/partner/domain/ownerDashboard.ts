@@ -37,7 +37,10 @@ export interface CourtDashboard {
   /** Hourly price in rupees. */
   price: number | null;
   bookings: CourtDayBooking[];
-  money: Record<'online' | 'at_venue' | 'offline' | 'refunds' | 'commission' | 'unpaid', number>;
+  /** gst = 18% GST on the commission; missing before 20261204120000. */
+  money: Record<'online' | 'at_venue' | 'offline' | 'refunds' | 'commission' | 'unpaid', number> & {
+    gst?: number;
+  };
   payouts: { id: string; amount: number; bookings: number; reference: string; date: string }[];
   courts: {
     court: number;
@@ -58,6 +61,7 @@ export interface VenueSettlement {
   bookings: number;
   online: number;
   commission: number;
+  gst?: number;
   owed: number;
   at_venue: number;
   upcoming: number;
@@ -72,6 +76,7 @@ export interface SettlementLine {
   total: number;
   online: number;
   commission: number;
+  gst?: number;
   owed: number;
 }
 

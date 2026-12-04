@@ -100,7 +100,7 @@ export function OwnerDashboard({ venue }: { venue: PartnerVenue }) {
         <KpiCard
           icon={(c) => <IconCoin size={14} color={c} />}
           label="Collected"
-          value={rupees(money.online + money.offline - money.refunds)}
+          value={rupees(money.online + money.offline)}
           caption="Online and walk-in"
           onPress={() => go('money')}
         />

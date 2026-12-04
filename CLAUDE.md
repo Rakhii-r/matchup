@@ -544,7 +544,11 @@ functions `court-payments` and `court-controller`.
   `venue_ops.sales.total` is the booking value,
   `amount` is what was paid online; `total - amount` is paid to the owner at
   the venue. Commission is % of `total`, capped at 50% (`venue_ops.terms`).
-  Venue owed = `amount - commission` for played, unrefunded bookings.
+  **18% GST on the commission** (`venue_ops.sales.gst`, generated column,
+  `20261204120000_gst_on_commission.sql`) comes off the venue's share too:
+  venue owed = `amount - commission - gst` for played, unrefunded bookings.
+  Player price is unchanged. ₹700 at 6%: commission ₹42, GST ₹7.56, venue ₹650.44.
+  Check money changes with `supabase/tests/venue_money_700_test.sql` (rolls back).
 - **Player cancel closes 2 hours before play** (`venue_ops.on_cancel`, only for
   paid app bookings; `PLAYER_CANCEL_CUTOFF_MS` in the app). Inside 2 hours: no
   cancel, no refund. Owner/superadmin cancel always refunds in full.
